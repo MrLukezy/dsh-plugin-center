@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Plugin center",
+    "description": "Compare installed Harness plugins with the internal hub, update git-pinned bundles in one click, and publish the current version back to the hub.",
+    "detail": "docs/DETAIL.md"
+  }
+}

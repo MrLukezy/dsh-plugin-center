@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "插件中心",
+    "description": "对照内网分享平台检查本机已装插件的版本，一键更新固定到 git 提交的插件，并把当前版本登记回平台。",
+    "detail": "docs/DETAIL.md"
+  }
+}
