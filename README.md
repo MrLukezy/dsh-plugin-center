@@ -55,8 +55,8 @@
 `link:` 装出来的插件目录往往只是开发时的一份普通目录，没有 git 历史，直接发布会报「不是 git 仓库」。这时在**发布源目录**里填它的仓库工作副本——填仓库根也行，会自己找 `dsh-plugins/<name>` 和 `<name>` 两种位置——填一次就记住，下次直接用：
 
 ```
-C:\Users\elex\AppData\Local\Temp\aitools          # 仓库根，所有插件共用
-C:\...\aitools\dsh-plugins\dsh-plugin-center      # 或者精确到某个插件
+D:\repos\aitools                                  # 仓库根，所有插件共用
+D:\repos\aitools\dsh-plugins\dsh-plugin-center    # 或者精确到某个插件
 ```
 
 **还没登记的插件**：那一行只给「复制发布说明」，不假装能一键上传——平台要求至少一张真实截图，这一步没法代劳。复制出来的是一段现成的话：
