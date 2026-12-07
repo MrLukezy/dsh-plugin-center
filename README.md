@@ -91,7 +91,7 @@ plugin_manager install_bundle "<你的仓库地址>#<40位提交>&path:/dsh-plug
 开发时也可以直接装本地目录（但那样就不能自我更新了）：
 
 ```powershell
-plugin_manager install_bundle "D:\lukezy\deepseek_harness\chat\dsh-plugin-center"
+plugin_manager install_bundle "D:\lukezy\dsh-plugins\dsh-plugin-center"
 ```
 
 ## 测试
