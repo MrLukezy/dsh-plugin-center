@@ -36,7 +36,7 @@ window.__ModuleLoader__.load({
       statUpdate: '可更新',
       statCurrent: '已最新',
       statManual: '需手动',
-      statTotal: '已装插件',
+      statTotal: '已装条目',
       filterLabel: '筛选',
       filterListed: '平台已登记',
       filterUpdate: '只看可更新',
@@ -106,6 +106,11 @@ window.__ModuleLoader__.load({
       empty: '还没有检测到已安装的插件',
       hubBad: '平台不可达：{error}',
       colHint: '提交号只在 git 安装时才有',
+      openHub: '打开平台',
+      openHubTitle: '内网插件中心',
+      openExternal: '新窗口打开',
+      close: '关闭',
+      frameHint: '面板里加载不出来时，点右上角「新窗口打开」',
     }
 
     const en = {
@@ -191,6 +196,11 @@ window.__ModuleLoader__.load({
       empty: 'No installed plugins found',
       hubBad: 'Hub unreachable: {error}',
       colHint: 'The commit only exists for git installs',
+      openHub: 'Open hub',
+      openHubTitle: 'Internal hub',
+      openExternal: 'Open in a tab',
+      close: 'Close',
+      frameHint: 'If it does not load here, use “Open in a tab”',
     }
 
     /** Capitalize a status or kind so its dictionary key can stay flat. */
@@ -238,6 +248,18 @@ window.__ModuleLoader__.load({
       h('rect', { x: 7, y: 11, width: 34, height: 27, rx: 7, stroke: 'currentColor', strokeWidth: 1.8 }),
       h('path', { d: 'M15 24.5h9m-4.5-4.5v9', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }),
     )
+    // 打开平台：地球仪，避免和「重新检查」的刷新箭头混淆
+    const ICON_HUB = h('svg', { viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
+      h('circle', { cx: 8, cy: 8, r: 5.5, stroke: 'currentColor', strokeWidth: 1.4 }),
+      h('path', { d: 'M2.6 8h10.8', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round' }),
+      h('path', {
+        d: 'M8 2.5c1.6 1.6 2.5 3.4 2.5 5.5S9.6 11.9 8 13.5C6.4 11.9 5.5 10.1 5.5 8S6.4 4.1 8 2.5z',
+        stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round',
+      }),
+    )
+    const ICON_CLOSE = h('svg', { viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
+      h('path', { d: 'M4.4 4.4l7.2 7.2m0-7.2-7.2 7.2', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }),
+    )
 
     function StatusBadge(props) {
       return h('span', { className: 'pc-badge', 'data-status': props.status, title: props.hint }, props.label)
@@ -263,8 +285,8 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = useState(null)
       const [hub, setHub] = useState('')
       const [changelog, setChangelog] = useState('')
-      const [filter, setFilter] = useState('listed')
-      const [view, setView] = useState('installed')
+      const [filter, setFilter] = useState('all')
+      const [frame, setFrame] = useState(false)
       const [sourceDir, setSourceDir] = useState('')
       const alive = useRef(true)
 
@@ -304,21 +326,14 @@ window.__ModuleLoader__.load({
         return () => { alive.current = false }
       }, [load])
 
-      const rows = useMemo(() => (data && Array.isArray(data.rows) ? data.rows : []), [data])
-      const summary = (data && data.summary) || { total: 0, updatable: 0, manual: 0, current: 0 }
+      /* 只认平台目录：不再列出本机其他插件，platform 视图就是唯一视图 */
       const catalog = (data && data.catalog) || { total: 0, available: 0, updatable: 0, installed: 0, skills: 0, rows: [] }
-      const platform = view === 'platform'
-      const active = platform ? (Array.isArray(catalog.rows) ? catalog.rows : []) : rows
+      const active = Array.isArray(catalog.rows) ? catalog.rows : []
       const visible = useMemo(() => {
-        if (platform) {
-          if (filter === 'update') return active.filter((row) => row.status === 'update')
-          if (filter === 'available') return active.filter((row) => row.status === 'available')
-          return active
-        }
         if (filter === 'update') return active.filter((row) => row.status === 'update')
-        if (filter === 'listed') return active.filter((row) => row.listed !== false || row.status === 'update')
+        if (filter === 'available') return active.filter((row) => row.status === 'available')
         return active
-      }, [active, filter, platform])
+      }, [active, filter])
 
       const runUpdate = useCallback(async (row) => {
         setBusy('update:' + row.name)
@@ -409,8 +424,8 @@ window.__ModuleLoader__.load({
         const publishing = busy === 'publish:' + row.name
         const canUpdate = row.status === 'update'
         const canInstall = row.status === 'available' && Boolean(row.spec)
-        const canPublish = !platform && Boolean(row.dir) && row.listed !== false && ['git', 'link', 'file'].includes(row.kind)
-        const canBrief = !platform && Boolean(row.dir) && row.listed === false
+        const canPublish = Boolean(row.dir) && row.listed !== false && ['git', 'link', 'file'].includes(row.kind)
+        const canBrief = Boolean(row.dir) && row.listed === false
         // 平台视图的行带的是「已装/平台」两套值，安装视图的行两者同源
         const haveVersion = row.installedVersion !== undefined ? row.installedVersion : row.version
         const haveCommit = row.installedCommit !== undefined ? row.installedCommit : row.commit
@@ -477,35 +492,18 @@ window.__ModuleLoader__.load({
         )
       }
 
-      const chips = platform
-        ? [
-            { key: 'all', label: t('filterAll'), count: catalog.total },
-            { key: 'available', label: t('filterAvailable'), count: catalog.available },
-            { key: 'update', label: t('filterUpdate'), count: catalog.updatable },
-          ]
-        : [
-            { key: 'listed', label: t('filterListed'), count: summary.total - summary.unlisted },
-            { key: 'update', label: t('filterUpdate'), count: summary.updatable },
-            { key: 'all', label: t('filterAll'), count: summary.total },
-          ]
-      const tiles = platform
-        ? [
-            { value: catalog.updatable, label: t('statUpdate'), tone: 'accent' },
-            { value: catalog.available, label: t('statAvailable'), tone: 'warn' },
-            { value: catalog.installed, label: t('statTotal'), tone: 'good' },
-            { value: catalog.total, label: t('statPlatform'), tone: 'plain' },
-          ]
-        : [
-            { value: summary.updatable, label: t('statUpdate'), tone: 'accent' },
-            { value: summary.current, label: t('statCurrent'), tone: 'good' },
-            { value: summary.manual, label: t('statManual'), tone: 'warn' },
-            { value: summary.total, label: t('statTotal'), tone: 'plain' },
-          ]
-      const switchView = (next) => {
-        setView(next)
-        setFilter(next === 'platform' ? 'all' : 'listed')
-        setNotice(null)
-      }
+      const chips = [
+        { key: 'all', label: t('filterAll'), count: catalog.total },
+        { key: 'available', label: t('filterAvailable'), count: catalog.available },
+        { key: 'update', label: t('filterUpdate'), count: catalog.updatable },
+      ]
+      const tiles = [
+        { value: catalog.updatable, label: t('statUpdate'), tone: 'accent' },
+        { value: catalog.available, label: t('statAvailable'), tone: 'warn' },
+        { value: catalog.installed, label: t('statTotal'), tone: 'good' },
+        { value: catalog.total, label: t('statPlatform'), tone: 'plain' },
+      ]
+      const hubUrl = (data && data.hub) || hub || ''
 
       return h('div', { className: 'pc-page' },
         h('div', { className: 'pc-scroll' },
@@ -517,19 +515,13 @@ window.__ModuleLoader__.load({
                 h('p', { className: 'pc-sub' }, t('subtitle')),
               ),
               h('div', { className: 'pc-head-actions' },
-                h('div', { className: 'pc-seg', role: 'tablist' },
-                  [{ key: 'installed', label: t('tabInstalled') }, { key: 'platform', label: t('tabPlatform') }].map((tab) =>
-                    h('button', {
-                      key: tab.key,
-                      type: 'button',
-                      role: 'tab',
-                      className: 'pc-seg-item',
-                      'data-on': String(view === tab.key),
-                      'aria-selected': view === tab.key,
-                      onClick: () => switchView(tab.key),
-                    }, tab.label),
-                  ),
-                ),
+                h('button', {
+                  type: 'button',
+                  className: 'pc-btn',
+                  disabled: !hubUrl,
+                  title: hubUrl || '',
+                  onClick: () => setFrame(true),
+                }, ICON_HUB, t('openHub')),
                 h('button', {
                   type: 'button',
                   className: 'pc-btn',
@@ -568,8 +560,8 @@ window.__ModuleLoader__.load({
 
             h('section', { className: 'pc-card' },
               h('div', { className: 'pc-card-head' },
-                h('h2', { className: 'pc-card-title' }, platform ? t('listTitlePlatform') : t('listTitle')),
-                platform ? h('span', { className: 'pc-hint' }, t('platformHint', { total: catalog.total, available: catalog.available })) : null,
+                h('h2', { className: 'pc-card-title' }, t('listTitlePlatform')),
+                h('span', { className: 'pc-hint' }, t('platformHint', { total: catalog.total, available: catalog.available })),
                 h('div', { className: 'pc-chips', role: 'group', 'aria-label': t('filterLabel') },
                   chips.map((chip) => h('button', {
                     key: chip.key,
@@ -587,7 +579,7 @@ window.__ModuleLoader__.load({
               visible.length === 0
                 ? h('div', { className: 'pc-empty' },
                     ICON_EMPTY,
-                    h('div', null, busy === 'scan' ? t('loading') : (active.length ? t('noRows') : (platform ? t('emptyPlatform') : t('empty')))),
+                    h('div', null, busy === 'scan' ? t('loading') : (active.length ? t('noRows') : t('emptyPlatform'))),
                   )
                 : h('div', { className: 'pc-table-wrap' },
                     h('table', { className: 'pc-table' },
@@ -605,7 +597,7 @@ window.__ModuleLoader__.load({
                   ),
             ),
 
-            platform ? null : h('section', { className: 'pc-card' },
+            h('section', { className: 'pc-card' },
               h('div', { className: 'pc-card-head' },
                 h('h2', { className: 'pc-card-title' }, t('publishTitle')),
                 h('span', { className: 'pc-hint' }, t('publishHint')),
@@ -651,6 +643,33 @@ window.__ModuleLoader__.load({
             ),
           ),
         ),
+        /* 平台站点直接开在面板里：同源限制只影响读 DOM，展示没有影响 */
+        frame && hubUrl
+          ? h('div', { className: 'pc-frame-overlay', role: 'dialog', 'aria-modal': 'true', onClick: () => setFrame(false) },
+              h('div', { className: 'pc-frame', onClick: (event) => event.stopPropagation() },
+                h('div', { className: 'pc-frame-bar' },
+                  h('span', { className: 'pc-frame-title' }, t('openHubTitle')),
+                  h('span', { className: 'pc-frame-url' }, hubUrl),
+                  h('div', { className: 'pc-frame-bar-spacer' },
+                    h('a', {
+                      className: 'pc-btn pc-btn-quiet',
+                      href: hubUrl,
+                      target: '_blank',
+                      rel: 'noreferrer',
+                    }, t('openExternal')),
+                    h('button', {
+                      type: 'button',
+                      className: 'pc-btn',
+                      onClick: () => setFrame(false),
+                    }, ICON_CLOSE, t('close')),
+                  ),
+                ),
+                h('div', { className: 'pc-frame-body' },
+                  h('iframe', { src: hubUrl, title: t('openHubTitle') }),
+                ),
+              ),
+            )
+          : null,
       )
     }
 
@@ -844,6 +863,35 @@ window.__ModuleLoader__.load({
 .pc-guide-link:hover { border-bottom-style: solid; }
 .pc-field { display: flex; flex-direction: column; gap: 7px; }
 .pc-field-label { font-size: 12.2px; color: var(--pc-ink-2); }
+
+/* ── hub frame ──────────────────────────────────────────────────────── */
+.pc-frame-overlay {
+  position: fixed; inset: 0; z-index: 60; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+  padding: 22px; background: color-mix(in srgb, #000 44%, transparent); backdrop-filter: blur(3px);
+  animation: pc-fade .2s var(--pc-ease) both;
+}
+.pc-frame {
+  box-sizing: border-box; display: flex; flex-direction: column; width: min(1180px, 100%); height: 100%; max-height: 100%;
+  border-radius: 18px; overflow: hidden; border: 1px solid var(--pc-hair);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: 0 40px 90px -40px rgba(0, 0, 0, .55);
+}
+.pc-frame-bar {
+  display: flex; align-items: center; gap: 10px; flex: 0 0 auto;
+  padding: 10px 14px; border-bottom: 1px solid var(--pc-hair);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 62%, transparent);
+}
+.pc-frame-title { font-size: 12.6px; font-weight: 600; }
+.pc-frame-url {
+  font-size: 11.4px; color: var(--pc-ink-3); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46vw;
+}
+.pc-frame-bar-spacer { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.pc-frame-bar .pc-btn { padding: 7px 13px; font-size: 12.2px; text-decoration: none; }
+.pc-frame-body { flex: 1 1 auto; min-height: 0; background: var(--dsw-alias-bg-base); }
+.pc-frame-body iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+
+@keyframes pc-fade { from { opacity: 0; } to { opacity: 1; } }
 
 @keyframes pc-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes pc-spin { to { transform: rotate(360deg); } }

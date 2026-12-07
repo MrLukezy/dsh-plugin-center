@@ -152,87 +152,79 @@ states[2] = null
 states[3] = 'http://127.0.0.1:8710'
 states[4] = ''
 states[5] = 'all'
+states[6] = false
+states[7] = ''
 /** 保留一份完整的假数据，后面的用例会被覆盖 */
 const populated = states[0]
 const filled = render({})
-const rows = byClass(filled, 'pc-badge')
-if (rows.length !== 4) throw new Error('expected 4 status badges, got ' + rows.length)
+const badges = byClass(filled, 'pc-badge')
+if (badges.length !== 4) throw new Error('expected 4 status badges, got ' + badges.length)
 const statuses = byClass(filled, 'pc-table')[0].children[1].children.map(row => row.props['data-status'])
-if (statuses.join(',') !== 'update,manual,current,unlisted') throw new Error('row order/status wrong: ' + statuses.join(','))
+if (statuses.join(',') !== 'update,available,skill,current') throw new Error('row order/status wrong: ' + statuses.join(','))
 const buttons = byClass(filled, 'pc-btn')
 const labels = buttons.map(textOf).filter(Boolean)
-if (!labels.includes('update')) throw new Error('update button missing: ' + labels.join('|'))
-if (!labels.includes('publish')) throw new Error('publish button missing: ' + labels.join('|'))
 const count = (list, label) => list.filter(one => one === label).length
 if (count(labels, 'update') !== 1) throw new Error('only the updatable row offers update: ' + labels.join('|'))
-if (count(labels, 'publish') !== 2) throw new Error('publish only for listed rows with a dir: ' + labels.join('|'))
+if (count(labels, 'install') !== 1) throw new Error('only the missing row offers install: ' + labels.join('|'))
+if (count(labels, 'publish') !== 1) throw new Error('publish only for listed rows with a dir: ' + labels.join('|'))
+if (labels.includes('copyBrief')) throw new Error('listed rows do not need the briefing: ' + labels.join('|'))
 if (!textOf(filled).includes('colName')) throw new Error('table headers not localized')
 const stats = byClass(filled, 'pc-stat-num').map(textOf)
 if (stats.join(',') !== '1,1,2,4') throw new Error('stat tiles wrong: ' + stats.join(','))
-
-// 未登记的插件只给「复制发布说明」，不给发布（发布需要条目已存在）
-const unlistedRow = byClass(filled, 'pc-table')[0].children[1].children
-  .find((row) => row.props['data-status'] === 'unlisted')
-const unlistedButtons = unlistedRow.children[4].children.map(textOf).filter(Boolean)
-if (!unlistedButtons.includes('copyBrief')) throw new Error('unlisted row should offer copyBrief: ' + unlistedButtons.join('|'))
-if (unlistedButtons.includes('publish')) throw new Error('unlisted row cannot publish: ' + unlistedButtons.join('|'))
+// 只留平台视图：没有页签，发布区常驻
+if (byClass(filled, 'pc-seg-item').length !== 0) throw new Error('view tabs should be gone')
+if (byClass(filled, 'pc-field').length !== 2) throw new Error('publish card should always be present')
 if (!textOf(filled).includes('uploadGuide')) throw new Error('upload guide row missing')
 const sourceInput = byClass(filled, 'pc-input').find((input) => input.props.id === 'pc-source')
 if (!sourceInput) throw new Error('publish source dir input missing')
-if (!textOf(filled).includes('sourceDirLabel')) throw new Error('publish source dir label missing')
 const guideLink = byClass(filled, 'pc-guide-link')[0]
 if (!guideLink || !String(guideLink.props.href).endsWith('/api/upload-guide.md')) throw new Error('guide link should point at the hub markdown')
 
-// 本地目录但拿不到路径时，不该给任何没意义的按钮
-states[0].rows[1].dir = ''
-const noDir = render({})
-const noDirLabels = byClass(noDir, 'pc-btn').map(textOf)
-if (count(noDirLabels, 'publish') !== 1) throw new Error('publish should need a dir: ' + noDirLabels.join('|'))
+// 未登记的插件只给「复制发布说明」，不给发布（发布需要条目已存在）
+states[0].catalog.rows.push({
+  id: 'dsh-unlisted', name: 'dsh-unlisted', title: '没登记过的', type: 'plugin', version: '0.1.0', latest: '0.1.0',
+  commit: '', latestCommit: '', installed: true, installedVersion: '0.1.0', installedCommit: '', kind: 'link',
+  status: 'manual', updateKind: '', spec: '', changelog: '', summary: '', dir: 'D:/unlisted', listed: false,
+})
+const withUnlisted = render({})
+const unlistedRow = byClass(withUnlisted, 'pc-table')[0].children[1].children
+  .find((row) => row.props['data-status'] === 'manual')
+const unlistedButtons = unlistedRow.children[4].children.map(textOf).filter(Boolean)
+if (!unlistedButtons.includes('copyBrief')) throw new Error('unlisted row should offer copyBrief: ' + unlistedButtons.join('|'))
+if (unlistedButtons.includes('publish')) throw new Error('unlisted row cannot publish: ' + unlistedButtons.join('|'))
+states[0].catalog.rows.pop()
 
-// ---- default filter: only hub-listed (or updatable) rows ----
-states[5] = 'listed'
-states[0].rows[1].dir = ''
-const listed = render({})
-const listedRows = byClass(listed, 'pc-table')[0].children[1].children.length
-if (listedRows !== 2) throw new Error('default filter should hide rows the hub does not list, got ' + listedRows)
-// 老 Host 不带 listed 字段时不能把整张表藏掉
-delete states[0].rows[2].listed
-const tolerant = byClass(render({}), 'pc-table')[0].children[1].children.length
-if (tolerant !== 3) throw new Error('rows without a listed flag should stay visible, got ' + tolerant)
-states[0].rows[2].listed = false
+// 本地目录但拿不到路径时，不给任何没意义的按钮
+states[0].catalog.rows[0].dir = ''
+const noDir = render({})
+if (count(byClass(noDir, 'pc-btn').map(textOf), 'publish') !== 0) throw new Error('publish should need a dir')
+states[0].catalog.rows[0].dir = 'D:/x'
+
+// ---- 筛选 ----
+states[5] = 'update'
+if (byClass(render({}), 'pc-table')[0].children[1].children.length !== 1) throw new Error('update filter should keep one row')
+states[5] = 'available'
+if (byClass(render({}), 'pc-table')[0].children[1].children.length !== 1) throw new Error('available filter should keep one row')
+states[5] = 'all'
 
 // ---- hub error notice ----
-states[0] = { hub: 'http://127.0.0.1:8710', hubOk: false, error: '连接被拒绝', summary: { total: 0, updatable: 0, manual: 0, current: 0, unlisted: 0 }, rows: [] }
 states[2] = { kind: 'bad', text: 'hubBad(连接被拒绝)' }
-states[5] = 'all'
 const offline = render({})
 const notices = byClass(offline, 'pc-notice')
 if (notices.length !== 1 || notices[0].props['data-kind'] !== 'bad') throw new Error('hub error notice missing')
-
-// ---- 平台视图：所有条目 + 安装按钮 ----
-states[0] = populated
-states[6] = 'platform'
-states[5] = 'all'
 states[2] = null
-const platformTree = render({})
-const tabs = byClass(platformTree, 'pc-seg-item')
-if (tabs.length !== 2) throw new Error('expected two view tabs, got ' + tabs.length)
-const platformBadges = byClass(platformTree, 'pc-badge').length
-if (platformBadges !== 4) throw new Error('platform view should badge every catalog row, got ' + platformBadges)
-const platformLabels = byClass(platformTree, 'pc-btn').map(textOf).filter(Boolean)
-if (!platformLabels.includes('install')) throw new Error('available row should offer install: ' + platformLabels.join('|'))
-if (platformLabels.filter((one) => one === 'install').length !== 1) throw new Error('only the uninstalled row offers install')
-if (!platformLabels.includes('update')) throw new Error('installed-but-older row should still offer update')
-if (platformLabels.includes('publish')) throw new Error('publish belongs to the installed view only: ' + platformLabels.join('|'))
-if (byClass(platformTree, 'pc-field').length !== 0) throw new Error('publish card should be hidden in the hub view')
-const platformStats = byClass(platformTree, 'pc-stat-num').map(textOf)
-if (platformStats.join(',') !== '1,1,2,4') throw new Error('platform tiles wrong: ' + platformStats.join(','))
 
-// 已安装视图不该出现安装按钮
-states[6] = 'installed'
-states[5] = 'all'
-const installedTree = render({})
-const installedLabels = byClass(installedTree, 'pc-btn').map(textOf).filter(Boolean)
-if (installedLabels.includes('install')) throw new Error('installed view should not offer install')
+// ---- 平台站点开在面板里 ----
+states[6] = true
+const framed = render({})
+const overlays = byClass(framed, 'pc-frame-overlay')
+if (overlays.length !== 1) throw new Error('hub frame overlay missing')
+const frameIframe = byClass(framed, 'pc-frame-body')[0].children[0]
+if (frameIframe.type !== 'iframe' || frameIframe.props.src !== 'http://127.0.0.1:8710') throw new Error('frame should load the hub url')
+const frameBar = byClass(framed, 'pc-frame-bar')[0]
+const external = byClass(framed, 'pc-btn-quiet').find((node) => node.type === 'a')
+if (!external || !String(external.props.href).startsWith('http://127.0.0.1:8710')) throw new Error('frame should offer an external tab')
+states[6] = false
+if (byClass(render({}), 'pc-frame-overlay').length !== 0) throw new Error('frame should stay closed by default')
 
-console.log('client render ok:', JSON.stringify({ badges: rows.length, buttons: labels.length, statuses: statuses.join(','), platform: platformBadges }))
+console.log('client render ok:', JSON.stringify({ badges: badges.length, buttons: labels.length, statuses: statuses.join(','), frame: true }))
