@@ -52,6 +52,8 @@ DSH 的 `listBundles()` 会给每个已装插件一个 `update` 字段，只有�
 
 凭据留在平台侧（按 `author.email` 做归属校验），插件本身不存 token。插件也不能替用户推代码：凭据、冲突、误推都在插件里，出了问题很难查，所以只提示「还没推」。
 
+行上的「发布」只在 Host 解析出插件目录（`row.dir`）时出现。目录按「同名包就装在本 Host 旁边」解析——两者同处 profile 的 `node_modules`，用 `createRequire(import.meta.url)` 解析名字再回溯到 `package.json` 认名字；`DSH_PROFILE_DIR` 只作兜底，因为它只是注入给模型 shell 调用的事实，宿主进程里并没有。早期版本只认这个变量，git 装的插件全部拿不到目录，「发布」和「复制发布说明」两个按钮因此永远不出现。
+
 ## 界面
 
 只有一页：平台目录。本机装了什么只用来给每行标「已装版本 / 状态」，不再单独列出 profile 里的其他插件——那些和平台无关的插件不该出现在这里。
@@ -67,6 +69,7 @@ DSH 的 `listBundles()` 会给每个已装插件一个 `update` 字段，只有�
 ## 验证
 
 - `test/host-smoke.mjs`：假 `pluginManager` + 假平台 + 一个真 git 仓库，跑通 scan / update / publish / settings，并断言「link 装的不允许自动更新」「平台挂了只报错不抛」「上传体复用了原条目的截图」。
+- `test/package-dir.mjs`：把 Host 真身放进一个和 profile 同构的 `node_modules` 里，删掉 `DSH_PROFILE_DIR`（宿主本来就没有），断言 git 装的邻居插件仍能解析出目录。
 - `test/client-render.cjs`：用 React 替身渲染空态、有数据、平台不可达三种状态，断言状态徽章、按钮出现条件（可更新才有「更新」、有目录才有「复制/发布」）与文案。
 
 都没覆盖到的：真实平台 + 真实 profile 的一次完整「更新 → 重启」链路，需要人工在 GUI 里点一次确认。

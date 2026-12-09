@@ -20,8 +20,9 @@
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { realpathSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 /** Services required before the route can serve anything. */
 export const inject = ['connection']
@@ -127,18 +128,66 @@ function commitOf(source) {
 }
 
 /**
+ * A bare `require` anchored at this Host bundle. DSH installs a profile's
+ * bundles side by side, so resolving a sibling name from here lands in the same
+ * `node_modules` the profile reads — no environment variable required.
+ */
+const requireFromHere = createRequire(import.meta.url)
+
+/**
+ * Package root of a sibling bundle, found by resolving it like Node would.
+ * `exports` may hide both `"."` and `./package.json`, so every start point is
+ * walked up until a manifest claims the same name; anything else is not trusted.
+ * @param {string} name
+ */
+function resolveSibling(name) {
+  const starts = []
+  for (const request of [name, name + '/package.json']) {
+    try {
+      starts.push(requireFromHere.resolve(request))
+    } catch {
+      // A package may publish neither the root nor its manifest.
+    }
+  }
+  for (const start of starts) {
+    let current = dirname(start)
+    for (let depth = 0; depth < 8; depth += 1) {
+      const manifest = join(current, 'package.json')
+      if (existsSync(manifest)) {
+        try {
+          if (JSON.parse(readFileSync(manifest, 'utf8')).name === name) return realpathOf(current)
+        } catch {
+          // Unreadable manifest: keep walking instead of guessing.
+        }
+        break
+      }
+      const parent = dirname(current)
+      if (parent === current) break
+      current = parent
+    }
+  }
+  return ''
+}
+
+/**
  * Absolute directory of an installed bundle. `link:`/`file:` dependencies point
  * at the developer's checkout; everything else sits in the profile's
  * `node_modules`, where a junction still resolves to the real directory.
+ *
+ * `DSH_PROFILE_DIR` is only a fact injected into model shell calls, so it is the
+ * last fallback rather than the primary lookup — relying on it left every
+ * git-installed row without a directory, which hid the row's 发布 button.
  * @param {string} name
  * @param {string} source
  */
-function packageDir(name, source) {
+export function packageDir(name, source) {
   const direct = /^(?:link|file):(.+)$/i.exec(String(source ?? '').trim())
   if (direct) {
     const candidate = direct[1].trim()
     if (candidate && existsSync(candidate)) return realpathOf(candidate)
   }
+  const sibling = resolveSibling(name)
+  if (sibling) return sibling
   const profile = process.env.DSH_PROFILE_DIR
   if (typeof profile === 'string' && profile.length > 0) {
     const candidate = join(profile, 'node_modules', name)
