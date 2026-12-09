@@ -196,6 +196,25 @@ export function packageDir(name, source) {
   return ''
 }
 
+/**
+ * 一个路径可能是插件目录本身，也可能是装着 `dsh-plugins/<name>` 或 `<name>` 的
+ * 仓库根——用户两种都会填，所以三种都试。
+ * @param {string} root
+ * @param {string} name
+ */
+function searchDirs(root, name) {
+  return [root, join(root, 'dsh-plugins', name), join(root, name)]
+}
+
+/** 目录里 `package.json` 的包名；读不到就是空串。 */
+function packageNameAt(dir) {
+  try {
+    return String(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).name || '')
+  } catch {
+    return ''
+  }
+}
+
 /** @param {string} value */
 function realpathOf(value) {
   try {
@@ -225,38 +244,50 @@ export function createCenter(ctx) {
         return {
           hub: typeof parsed.hub === 'string' ? normalizeHub(parsed.hub) : '',
           publishDir: typeof parsed.publishDir === 'string' ? parsed.publishDir : '',
+          publishDirs: isObject(parsed.publishDirs)
+            ? Object.fromEntries(Object.entries(parsed.publishDirs)
+              .filter(([key, value]) => typeof key === 'string' && typeof value === 'string'))
+            : {},
         }
       }
     } catch {
       // no stored settings yet
     }
-    return { hub: '', publishDir: '' }
+    return { hub: '', publishDir: '', publishDirs: {} }
   }
 
   /**
    * 发布要读的目录。`link:` 装出来的插件目录常常只是开发时的一份普通目录，没有
    * git 历史，取不到提交；这时用户可以在「发布源目录」里指到真正的仓库工作副本。
-   * 指定目录必须属于同名包，避免把别的插件发布上去。
+   *
+   * 记住的是**每个插件各自的**目录：同一台机器上插件常分散在不同的仓库工作副本
+   * 里（内网 aitools 一个仓，各自的开源仓又一个），一个全局目录盖不住。手填的
+   * 目录优先，其次这个插件上次用过的，最后是最近用过的那个；候选必须属于同名包，
+   * 否则退回插件目录本身，绝不把别的插件发布上去。
    * @param {Record<string, unknown>} payload
    * @param {string} bundleDir
    * @param {string} name
    */
   function resolveSourceDir(payload, bundleDir, name) {
+    const stored = loadSettings()
     const explicit = String((payload && payload.dir) || '').trim()
-    const wanted = explicit || loadSettings().publishDir || ''
-    if (!wanted) return { dir: bundleDir, custom: false }
-    // 允许填到插件目录，也允许填到仓库根（里面是 dsh-plugins/<name> 或 <name>）
-    for (const candidate of [wanted, join(wanted, 'dsh-plugins', name), join(wanted, name)]) {
-      try {
-        const manifest = JSON.parse(readFileSync(join(candidate, 'package.json'), 'utf8'))
-        if (String(manifest && manifest.name) === name) return { dir: realpathOf(candidate), custom: true }
-      } catch {
-        // 这个候选不是插件目录，继续看下一个
+    const attempts = explicit
+      ? [{ root: explicit, hard: true }]
+      : [stored.publishDirs[name] || '', stored.publishDir || '']
+        .filter((root, index, list) => root && list.indexOf(root) === index)
+        .map((root) => ({ root, hard: false }))
+    for (const attempt of attempts) {
+      const searched = searchDirs(attempt.root, name)
+      for (const candidate of searched) {
+        if (packageNameAt(candidate) === name) {
+          return { dir: realpathOf(candidate), custom: true, root: attempt.root }
+        }
+      }
+      if (attempt.hard) {
+        throw new Error(`发布源目录里找不到 ${name} 的工作副本：试过 ${searched.join('、')}`)
       }
     }
-    // 存下来的目录可能只是给别的插件用的，退回插件目录即可；手填的就直接报错
-    if (!explicit) return { dir: bundleDir, custom: false }
-    throw new Error(`发布源目录里找不到 ${name} 的工作副本：试过 ${wanted}、${join(wanted, 'dsh-plugins', name)}、${join(wanted, name)}`)
+    return { dir: bundleDir, custom: false }
   }
 
   function currentHub() {
@@ -426,12 +457,14 @@ export function createCenter(ctx) {
     const count = (status) => rows.filter((row) => row.status === status).length
     const catalog = hubError ? [] : catalogRows(items, installed)
     const catalogCount = (status) => catalog.filter((row) => row.status === status).length
+    const stored = loadSettings()
     return {
       hub: currentHub(),
       hubOk: !hubError,
       error: hubError,
       guide: currentHub() + '/api/upload-guide.md',
-      publishDir: loadSettings().publishDir || '',
+      publishDir: stored.publishDir || '',
+      publishDirs: stored.publishDirs || {},
       summary: {
         total: rows.length,
         updatable: count('update'),
@@ -601,8 +634,8 @@ export function createCenter(ctx) {
         `把「发布源目录」填成 ${name} 的仓库工作副本再发布，比如 aitools 里的 dsh-plugins/${name}。`,
       )
     }
-    // 记住用户指定的源目录，下次不用再填
-    if (source.custom) await settings({ publishDir: dir })
+    // 记住用户指定的源目录：认的是「哪个插件用哪个目录」，不是覆盖成全局唯一
+    if (source.custom) await settings({ publishDir: dir, publishFor: name })
     const dirty = (await git(dir, ['status', '--porcelain'])) !== ''
     const pushed = (await git(dir, ['branch', '-r', '--contains', 'HEAD'])) !== ''
 
@@ -655,11 +688,15 @@ export function createCenter(ctx) {
     const publishDir = payload && payload.publishDir !== undefined
       ? String(payload.publishDir || '').trim()
       : (current.publishDir || '')
+    // publishFor 是「这个目录属于哪个插件」，让每个插件记住各自的发布源目录
+    const publishFor = payload && typeof payload.publishFor === 'string' ? payload.publishFor.trim() : ''
+    const publishDirs = { ...current.publishDirs }
+    if (publishFor && publishDir) publishDirs[publishFor] = publishDir
     const { mkdir, writeFile } = await import('node:fs/promises')
     await mkdir(join(harnessHome(), 'storages', 'dsh-plugin-center'), { recursive: true })
-    await writeFile(settingsFile(), JSON.stringify({ hub: wantedHub, publishDir }, null, 2), 'utf8')
+    await writeFile(settingsFile(), JSON.stringify({ hub: wantedHub, publishDir, publishDirs }, null, 2), 'utf8')
     hubUrl = wantedHub
-    return { hub: hubUrl, publishDir }
+    return { hub: hubUrl, publishDir, publishDirs }
   }
 
   async function handle(payload) {

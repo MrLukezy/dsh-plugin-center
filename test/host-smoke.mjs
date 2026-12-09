@@ -215,6 +215,14 @@ const remembered = await call({ action: 'brief', name: 'dsh-plain' })
 assert(remembered.ok === true && remembered.result.text.includes(plainCommit), 'brief uses the remembered source dir')
 assert(remembered.result.dir === plainRepo, 'brief reports the repository checkout')
 
+// 记住的是「每个插件各自的目录」：换一个插件发布，不能把前一个的记住值冲掉
+const republished = await call({ action: 'publish', name: 'dsh-demo', dir: checkout, changelog: '再发一次' })
+assert(republished.ok === true, 'publish dsh-demo from its own checkout: ' + JSON.stringify(republished))
+const stillPlain = await call({ action: 'brief', name: 'dsh-plain' })
+assert(stillPlain.result.dir === plainRepo, 'per-plugin source dir survives another publish: ' + stillPlain.result.dir)
+const rememberedDirs = (await call({ action: 'scan' })).result.publishDirs
+assert(rememberedDirs['dsh-plain'] === plainRepo, 'publishDirs keeps dsh-plain')
+
 // ---- brief（未登记插件的发布说明） ----
 const briefing = await call({ action: 'brief', name: 'dsh-demo' })
 assert(briefing.ok === true, 'brief ok: ' + JSON.stringify(briefing))

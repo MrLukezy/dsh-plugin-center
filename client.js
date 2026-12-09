@@ -86,6 +86,7 @@ window.__ModuleLoader__.load({
       publishing: '发布中…',
       sourceDirLabel: '发布源目录（可选）',
       sourceDirHint: '插件目录是 link 出来的普通目录时没有 git 历史，这里填它的仓库工作副本；填一次会记住。',
+      sourceDirRemembered: '已记住 {dir}（每个插件各记一份）；这里留空就直接用记住的目录发布。',
       sourceDirPlaceholder: '例如 ...\\aitools\\dsh-plugins\\dsh-plugin-center',
       uploadGuide: '上传教程',
       copyGuide: '复制教程链接',
@@ -176,6 +177,7 @@ window.__ModuleLoader__.load({
       publishing: 'Publishing…',
       sourceDirLabel: 'Publish from (optional)',
       sourceDirHint: 'A link-installed directory has no git history; point this at the repository checkout. Remembered after the first publish.',
+      sourceDirRemembered: 'Remembered: {dir} (one per plugin); leave this empty to publish from it.',
       sourceDirPlaceholder: 'e.g. ...\\aitools\\dsh-plugins\\dsh-plugin-center',
       uploadGuide: 'Upload guide',
       copyGuide: 'Copy guide link',
@@ -311,7 +313,6 @@ window.__ModuleLoader__.load({
           if (!alive.current) return
           setData(result)
           setHub(result.hub || '')
-          setSourceDir(result.publishDir || '')
           if (!result.hubOk) setNotice({ kind: 'bad', text: t('hubBad', { error: result.error }) })
         } catch (error) {
           if (alive.current) setNotice({ kind: 'bad', text: t('loadFailed') + '：' + error.message })
@@ -386,6 +387,8 @@ window.__ModuleLoader__.load({
               (warnings.length ? '。' + t('publishedWarn', { reason: warnings.join('，') }) : ''),
           })
           setChangelog('')
+          // 手填的目录已经记到这一行插件名下，清掉输入框，下一行继续直接点
+          setSourceDir('')
           await load()
         } catch (error) {
           setNotice({ kind: 'bad', text: row.name + '：' + error.message })
@@ -504,6 +507,9 @@ window.__ModuleLoader__.load({
         { value: catalog.total, label: t('statPlatform'), tone: 'plain' },
       ]
       const hubUrl = (data && data.hub) || hub || ''
+      // 记住的发布源目录只是提示：输入框留空就按行里的插件各用各的记住值，
+      // 填了才当成这一次的显式覆盖（填错会直接报错，不会悄悄发布别的目录）。
+      const rememberedDir = (data && data.publishDir) || ''
 
       return h('div', { className: 'pc-page' },
         h('div', { className: 'pc-scroll' },
@@ -610,10 +616,12 @@ window.__ModuleLoader__.load({
                   type: 'text',
                   spellCheck: false,
                   value: sourceDir,
-                  placeholder: t('sourceDirPlaceholder'),
+                  placeholder: rememberedDir || t('sourceDirPlaceholder'),
                   onChange: (event) => setSourceDir(event.target.value),
                 }),
-                h('span', { className: 'pc-hint' }, t('sourceDirHint')),
+                h('span', { className: 'pc-hint' }, rememberedDir
+                  ? t('sourceDirRemembered', { dir: rememberedDir })
+                  : t('sourceDirHint')),
               ),
               h('div', { className: 'pc-guide' },
                 h('span', { className: 'pc-field-label' }, t('uploadGuide')),
