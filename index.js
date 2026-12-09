@@ -31,7 +31,7 @@ export const inject = ['connection']
 export const ROUTE = '/api/plugin-center'
 
 /** Default hub, used until the panel stores another one. */
-const DEFAULT_HUB = 'http://10.1.5.90:8710'
+const DEFAULT_HUB = 'http://43.143.254.153:8710'
 
 /** Request timeout for hub calls, in milliseconds. */
 const HUB_TIMEOUT_MS = 8000
@@ -40,6 +40,21 @@ const HUB_TIMEOUT_MS = 8000
 const GIT_TIMEOUT_MS = 8000
 
 const COMMIT_RE = /^[0-9a-f]{40}$/i
+
+/**
+ * 平台拼 installSpec 要 repo + 子目录 + 提交，仓库根就是包时它给不出 spec。
+ * 这里按同一套规则补一条：`git+ssh://…` 或 `git+https://…#<提交>`，不带 path。
+ */
+function repoRootSpec(repo, commit) {
+  const raw = String(repo || '').trim().replace(/\/+$/, '')
+  if (!raw || !COMMIT_RE.test(commit)) return ''
+  const base = raw.replace(/\.git$/i, '')
+  const sha = String(commit).toLowerCase()
+  const scp = /^git@([^:]+):(.+)$/.exec(base)
+  if (scp) return `git+ssh://git@${scp[1]}/${scp[2]}.git#${sha}`
+  if (/^https?:\/\//i.test(base)) return `git+${base}.git#${sha}`
+  return ''
+}
 
 /** @param {unknown} error */
 function messageOf(error) {
@@ -642,6 +657,8 @@ export function createCenter(ctx) {
     const item = await hubItem(name)
     if (!item) throw new Error('平台上还没有这个条目：先去平台登记一次（需要截图），之后这里才能发布新版本')
 
+    const rootSpec = item.install && item.install.path ? '' : repoRootSpec(item.repo, commit)
+
     const payloadBody = {
       id: item.id,
       type: item.type,
@@ -657,6 +674,8 @@ export function createCenter(ctx) {
       author: item.author,
       repo: item.repo,
       install: item.install,
+      // 仓库根目录就是包时平台拼不出 spec（它要一个子目录），不补的话版本升了、spec 还停在旧提交
+      ...(rootSpec ? { installSpec: rootSpec } : {}),
     }
     const response = await fetch(currentHub() + '/api/upload', {
       method: 'POST',
